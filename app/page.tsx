@@ -23,6 +23,92 @@ interface Stats {
   reservations: any[]
 }
 
+type FinanceScope = 'current' | 'combined'
+
+interface MoneyTotals {
+  revenue: number
+  expenses: number
+  profit: number
+}
+
+interface VillaMoneyRow extends MoneyTotals {
+  id: string
+  name: string
+}
+
+function sumMoney(reservations: any[], expenses: any[], monthStart: Date | null): MoneyTotals {
+  const revenueRows = reservations.filter(reservation => {
+    if (!['confirmed', 'reserved'].includes(reservation.status)) return false
+    if (!monthStart) return true
+    if (!reservation.check_in) return false
+    return isSameMonth(parseISO(reservation.check_in), monthStart)
+  })
+  const expenseRows = expenses.filter(expense => {
+    if (!monthStart) return true
+    if (!expense.date) return false
+    return isSameMonth(parseISO(expense.date), monthStart)
+  })
+  const revenue = revenueRows.reduce((sum, item) => sum + (Number(item.total_price) || 0), 0)
+  const expenseTotal = expenseRows.reduce((sum, item) => sum + (Number(item.amount) || 0), 0)
+  return {
+    revenue,
+    expenses: expenseTotal,
+    profit: revenue - expenseTotal,
+  }
+}
+
+function peso(amount: number) {
+  return `₱${amount.toFixed(2)}`
+}
+
+function MoneyBreakdown({ rows }: { rows: VillaMoneyRow[] }) {
+  const combined = rows.reduce(
+    (totals, row) => ({
+      revenue: totals.revenue + row.revenue,
+      expenses: totals.expenses + row.expenses,
+      profit: totals.profit + row.profit,
+    }),
+    { revenue: 0, expenses: 0, profit: 0 }
+  )
+
+  return (
+    <div className="card">
+      <div className="table-container">
+        <table>
+          <thead>
+            <tr>
+              <th>Villa</th>
+              <th>Revenue</th>
+              <th>Expenses</th>
+              <th>Net Profit</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map(row => (
+              <tr key={row.id}>
+                <td>{row.name}</td>
+                <td>{peso(row.revenue)}</td>
+                <td>{peso(row.expenses)}</td>
+                <td style={{ color: row.profit >= 0 ? 'var(--success)' : 'var(--danger)', fontWeight: 600 }}>
+                  {peso(row.profit)}
+                </td>
+              </tr>
+            ))}
+            <tr>
+              <td style={{ fontWeight: 700 }}>Combined</td>
+              <td style={{ fontWeight: 700 }}>{peso(combined.revenue)}</td>
+              <td style={{ fontWeight: 700 }}>{peso(combined.expenses)}</td>
+              <td style={{ fontWeight: 700, color: combined.profit >= 0 ? 'var(--success)' : 'var(--danger)' }}>
+                {peso(combined.profit)}
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  )
+}
+
 export default function Dashboard() {
   const { user } = useAuth()
   const { currentProperty, properties } = useProperty()
@@ -38,38 +124,46 @@ export default function Dashboard() {
   const [rangeTo, setRangeTo] = useState(`${currentYear}-12`)
   const [allReservations, setAllReservations] = useState<any[]>([])
   const [allExpenses, setAllExpenses] = useState<any[]>([])
+  const [financeReservations, setFinanceReservations] = useState<any[]>([])
+  const [financeExpenses, setFinanceExpenses] = useState<any[]>([])
+  const [financeScope, setFinanceScope] = useState<FinanceScope>('current')
 
   useEffect(() => {
     if (user && currentProperty) {
       fetchData()
     }
-  }, [user, currentProperty])
+  }, [user, currentProperty, properties])
 
   useEffect(() => {
     calculateStats()
-  }, [selectedMonth, allReservations, allExpenses])
+  }, [selectedMonth, allReservations, allExpenses, financeReservations, financeExpenses, financeScope])
 
   const fetchData = async () => {
     if (!currentProperty) return
+    const propertyIds = (properties.length > 0 ? properties : [currentProperty]).map(property => property.id)
     try {
       setLoading(true)
       
       const { data: reservations, error: resError } = await supabase
         .from('reservations')
         .select('*')
-        .eq('property_id', currentProperty.id)
+        .in('property_id', propertyIds)
       
       if (resError) throw resError
 
       const { data: expenses, error: expError } = await supabase
         .from('expenses')
         .select('*')
-        .eq('property_id', currentProperty.id)
+        .in('property_id', propertyIds)
 
       if (expError) throw expError
 
-      setAllReservations(reservations || [])
-      setAllExpenses(expenses || [])
+      const reservationRows = reservations || []
+      const expenseRows = expenses || []
+      setFinanceReservations(reservationRows)
+      setFinanceExpenses(expenseRows)
+      setAllReservations(reservationRows.filter(item => item.property_id === currentProperty.id))
+      setAllExpenses(expenseRows.filter(item => item.property_id === currentProperty.id))
 
     } catch (error) {
       console.error('Error fetching data:', error)
@@ -103,29 +197,21 @@ export default function Dashboard() {
       return isSameMonth(parseISO(r.check_in), start) && ['confirmed', 'reserved'].includes(r.status)
     })
 
-    const currentMonthExpenses = allExpenses.filter(e => {
-        if (!e.date) return false
-        return isSameMonth(parseISO(e.date), start)
-    })
-
-    const monthlyRevenue = currentMonthReservations.reduce((sum, item) => sum + (Number(item.total_price) || 0), 0)
-    const monthlyExpenses = currentMonthExpenses.reduce((sum, item) => sum + (Number(item.amount) || 0), 0)
-
-    // Overall Stats
-    const confirmedReservations = allReservations.filter(r => ['confirmed', 'reserved'].includes(r.status))
-    const overallRevenue = confirmedReservations.reduce((sum, item) => sum + (Number(item.total_price) || 0), 0)
-    const overallExpenses = allExpenses.reduce((sum, item) => sum + (Number(item.amount) || 0), 0)
+    const moneyReservations = financeScope === 'combined' ? financeReservations : allReservations
+    const moneyExpenses = financeScope === 'combined' ? financeExpenses : allExpenses
+    const monthMoney = sumMoney(moneyReservations, moneyExpenses, start)
+    const overallMoney = sumMoney(moneyReservations, moneyExpenses, null)
 
     setStats({
-      monthlyRevenue,
-      monthlyExpenses,
-      monthlyProfit: monthlyRevenue - monthlyExpenses,
+      monthlyRevenue: monthMoney.revenue,
+      monthlyExpenses: monthMoney.expenses,
+      monthlyProfit: monthMoney.profit,
       monthlyBookingCount: currentMonthReservations.length,
       occupiedNightsCount: occupiedDaysCount,
       occupancyRate,
-      overallRevenue,
-      overallExpenses,
-      overallProfit: overallRevenue - overallExpenses,
+      overallRevenue: overallMoney.revenue,
+      overallExpenses: overallMoney.expenses,
+      overallProfit: overallMoney.profit,
       reservations: allReservations
     })
   }
@@ -208,6 +294,21 @@ export default function Dashboard() {
         : otherProperty.name
     : null
 
+  const selectedMonthDate = parseISO(`${selectedMonth}-01`)
+  const canCombineFinances = properties.length > 1
+  const showingCombined = financeScope === 'combined' && canCombineFinances
+  const financeScopeLabel = showingCombined ? 'Both villas' : (currentProperty?.name || 'This villa')
+  const villaMoney = (periodStart: Date | null): VillaMoneyRow[] =>
+    properties.map(property => ({
+      id: property.id,
+      name: property.name,
+      ...sumMoney(
+        financeReservations.filter(item => item.property_id === property.id),
+        financeExpenses.filter(item => item.property_id === property.id),
+        periodStart,
+      ),
+    }))
+
   const moveReservation = async (reservation: {
     id: string
     check_in: string
@@ -250,6 +351,9 @@ export default function Dashboard() {
     if (error) throw error
     if (!data?.length) throw new Error('Could not move this booking.')
 
+    setFinanceReservations(current =>
+      current.map(item => item.id === reservation.id ? { ...item, property_id: otherProperty.id } : item)
+    )
     setAllReservations(current => current.filter(item => item.id !== reservation.id))
   }
 
@@ -258,7 +362,20 @@ export default function Dashboard() {
       <div>
         <div className="page-header month-selector-header">
             <h1 style={{ marginBottom: 0 }}>Dashboard{currentProperty ? ` — ${currentProperty.name}` : ''}</h1>
-            <div className="month-selector">
+            <div className="month-selector" style={{ flexWrap: 'wrap' }}>
+                {canCombineFinances && (
+                  <>
+                    <label htmlFor="finance-scope">Finances</label>
+                    <select
+                      id="finance-scope"
+                      value={financeScope}
+                      onChange={(e) => setFinanceScope(e.target.value as FinanceScope)}
+                    >
+                      <option value="current">{currentProperty?.name || 'This villa'}</option>
+                      <option value="combined">Both villas</option>
+                    </select>
+                  </>
+                )}
                 <label>Month:</label>
                 <select 
                     value={selectedMonth} 
@@ -298,46 +415,59 @@ export default function Dashboard() {
         </div>
 
         {/* Monthly Stats */}
-        <h2 style={{ fontSize: '1.25rem', marginBottom: '1rem', color: 'var(--text-muted)' }}>Monthly Overview ({format(parseISO(`${selectedMonth}-01`), 'MMMM yyyy')})</h2>
-        <div className="grid-3" style={{ marginBottom: '2rem' }}>
+        <h2 style={{ fontSize: '1.25rem', marginBottom: '1rem', color: 'var(--text-muted)' }}>
+          Monthly Overview ({format(selectedMonthDate, 'MMMM yyyy')}{canCombineFinances ? ` · ${financeScopeLabel}` : ''})
+        </h2>
+        {showingCombined && (
+          <p style={{ marginTop: '-0.5rem', marginBottom: '1rem', color: 'var(--text-muted)' }}>
+            Combined totals for {properties.map(property => property.name).join(' and ')}.
+          </p>
+        )}
+        <div className="grid-3" style={{ marginBottom: showingCombined ? '1rem' : '2rem' }}>
           <div className="card">
             <h3>Revenue</h3>
-            <div className="stat-value" style={{ color: 'var(--primary)' }}>₱{stats.monthlyRevenue.toFixed(2)}</div>
+            <div className="stat-value" style={{ color: 'var(--primary)' }}>{peso(stats.monthlyRevenue)}</div>
           </div>
           <div className="card">
             <h3>Expenses</h3>
-            <div className="stat-value" style={{ color: 'var(--danger)' }}>₱{stats.monthlyExpenses.toFixed(2)}</div>
+            <div className="stat-value" style={{ color: 'var(--danger)' }}>{peso(stats.monthlyExpenses)}</div>
           </div>
           <div className="card">
             <h3>Net Profit</h3>
             <div className="stat-value" style={{ color: stats.monthlyProfit >= 0 ? 'var(--success)' : 'var(--danger)' }}>
-              ₱{stats.monthlyProfit.toFixed(2)}
+              {peso(stats.monthlyProfit)}
             </div>
           </div>
         </div>
+        {showingCombined && <MoneyBreakdown rows={villaMoney(selectedMonthDate)} />}
 
         {/* Overall Stats */}
-        <h2 style={{ fontSize: '1.25rem', marginBottom: '1rem', color: 'var(--text-muted)' }}>All Time Overview</h2>
-        <div className="grid-3">
+        <h2 style={{ fontSize: '1.25rem', marginBottom: '1rem', color: 'var(--text-muted)' }}>
+          All Time Overview{canCombineFinances ? ` · ${financeScopeLabel}` : ''}
+        </h2>
+        <div className="grid-3" style={{ marginBottom: showingCombined ? '1rem' : undefined }}>
           <div className="card">
             <h3>Total Revenue</h3>
-            <div className="stat-value" style={{ color: 'var(--primary)' }}>₱{stats.overallRevenue.toFixed(2)}</div>
+            <div className="stat-value" style={{ color: 'var(--primary)' }}>{peso(stats.overallRevenue)}</div>
           </div>
           <div className="card">
             <h3>Total Expenses</h3>
-            <div className="stat-value" style={{ color: 'var(--danger)' }}>₱{stats.overallExpenses.toFixed(2)}</div>
+            <div className="stat-value" style={{ color: 'var(--danger)' }}>{peso(stats.overallExpenses)}</div>
           </div>
           <div className="card">
             <h3>Net Profit</h3>
             <div className="stat-value" style={{ color: stats.overallProfit >= 0 ? 'var(--success)' : 'var(--danger)' }}>
-              ₱{stats.overallProfit.toFixed(2)}
+              {peso(stats.overallProfit)}
             </div>
           </div>
         </div>
+        {showingCombined && <MoneyBreakdown rows={villaMoney(null)} />}
 
         {/* Average booking over a chosen month range */}
         <div className="page-header" style={{ marginTop: '2rem', flexWrap: 'wrap', gap: '1rem' }}>
-          <h2 style={{ fontSize: '1.25rem', marginBottom: 0, color: 'var(--text-muted)' }}>Average Booking</h2>
+          <h2 style={{ fontSize: '1.25rem', marginBottom: 0, color: 'var(--text-muted)' }}>
+            Average Booking{canCombineFinances ? ` · ${currentProperty?.name || 'This villa'}` : ''}
+          </h2>
           <div className="month-selector" style={{ flexWrap: 'wrap' }}>
             <label htmlFor="range-from">From</label>
             <select
