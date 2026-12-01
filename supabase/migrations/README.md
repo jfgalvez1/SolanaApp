@@ -41,6 +41,10 @@ Then run `004_check_in_preference.sql` to add the optional `check_in_preference`
 
 Then run `008_stay_type.sql` so Villa 2 can store Overnight or Day Tour.
 
+Then run `009_check_in_time.sql` so a reservation can store an arrival time other than the usual check-in.
+
+Then run `010_check_out_time.sql` so a reservation can store a departure time other than the usual check-out.
+
 ## Phase 2: Deploy app
 
 Deploy the updated app only after Step 6 passes.

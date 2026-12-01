@@ -122,6 +122,8 @@ export interface Database {
           contact_number: string | null
           check_in_preference: string | null
           stay_type: string | null
+          check_in_time: string | null
+          check_out_time: string | null
           created_at: string
         }
         Insert: {
@@ -138,6 +140,8 @@ export interface Database {
           contact_number?: string | null
           check_in_preference?: string | null
           stay_type?: string | null
+          check_in_time?: string | null
+          check_out_time?: string | null
           created_at?: string
         }
         Update: {
@@ -154,6 +158,8 @@ export interface Database {
           contact_number?: string | null
           check_in_preference?: string | null
           stay_type?: string | null
+          check_in_time?: string | null
+          check_out_time?: string | null
           created_at?: string
         }
         Relationships: []
@@ -174,6 +180,8 @@ export interface Database {
           contact_number: string | null
           check_in_preference: string | null
           stay_type: string | null
+          check_in_time: string | null
+          check_out_time: string | null
           reservation_id: string | null
           created_at: string
           reviewed_at: string | null
@@ -193,6 +201,8 @@ export interface Database {
           contact_number?: string | null
           check_in_preference?: string | null
           stay_type?: string | null
+          check_in_time?: string | null
+          check_out_time?: string | null
           reservation_id?: string | null
           created_at?: string
           reviewed_at?: string | null
@@ -212,6 +222,8 @@ export interface Database {
           contact_number?: string | null
           check_in_preference?: string | null
           stay_type?: string | null
+          check_in_time?: string | null
+          check_out_time?: string | null
           reservation_id?: string | null
           created_at?: string
           reviewed_at?: string | null

@@ -65,6 +65,10 @@ Then run `supabase/migrations/004_check_in_preference.sql` so the **Check-in pre
 
 Then run `supabase/migrations/008_stay_type.sql` so the Villa 2 stay type can be saved.
 
+Then run `supabase/migrations/009_check_in_time.sql` so a booking can store an arrival time other than the usual check-in.
+
+Then run `supabase/migrations/010_check_out_time.sql` so a booking can store a departure time other than the usual check-out.
+
 ## 5. Test
 
 Submit a test response on the Form. In the app, open **Booking Requests** — you should see a new **pending** row. Review → edit if needed → **Approve** (creates a reservation) or **Reject**.

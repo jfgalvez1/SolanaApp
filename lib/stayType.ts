@@ -67,3 +67,115 @@ export function villaStaySchedules(slug?: string | null): StaySchedule[] {
   }
   return [{ label: '', ...VILLA_1_TIMES }]
 }
+
+/** "2:00 PM" or "14:00" → "14:00" for <input type="time">. */
+export function toTimeInputValue(value: string | null | undefined): string {
+  const raw = (value || '').trim()
+  const twentyFour = raw.match(/^(\d{1,2}):(\d{2})(?::\d{2})?$/)
+  if (twentyFour) {
+    const hour = Number(twentyFour[1])
+    const minute = Number(twentyFour[2])
+    if (hour >= 0 && hour <= 23 && minute >= 0 && minute <= 59) {
+      return `${String(hour).padStart(2, '0')}:${twentyFour[2]}`
+    }
+  }
+  const twelve = raw.match(/^(\d{1,2}):(\d{2})\s*(AM|PM)$/i)
+  if (!twelve) return ''
+  let hour = Number(twelve[1])
+  const minute = Number(twelve[2])
+  if (hour < 1 || hour > 12 || minute < 0 || minute > 59) return ''
+  if (/am/i.test(twelve[3]) && hour === 12) hour = 0
+  if (/pm/i.test(twelve[3]) && hour !== 12) hour += 12
+  return `${String(hour).padStart(2, '0')}:${twelve[2]}`
+}
+
+/** "14:05" → "2:05 PM". Leaves an unrecognized value unchanged. */
+export function formatTimeLabel(value: string | null | undefined): string {
+  const input = toTimeInputValue(value)
+  if (!input) return (value || '').trim()
+  const [hourText, minute] = input.split(':')
+  const hour24 = Number(hourText)
+  const suffix = hour24 >= 12 ? 'PM' : 'AM'
+  const hour12 = hour24 % 12 || 12
+  return `${hour12}:${minute} ${suffix}`
+}
+
+type StayTimeField = 'checkIn' | 'checkOut'
+
+function usualTime(field: StayTimeField, slug?: string | null, stayType?: string | null): string {
+  return stayTimesFor(slug, stayType)[field]
+}
+
+export function defaultCheckInTimeValue(slug?: string | null, stayType?: string | null): string {
+  return toTimeInputValue(usualTime('checkIn', slug, stayType))
+}
+
+export function defaultCheckOutTimeValue(slug?: string | null, stayType?: string | null): string {
+  return toTimeInputValue(usualTime('checkOut', slug, stayType))
+}
+
+function resolveTime(
+  custom: string | null | undefined,
+  field: StayTimeField,
+  slug?: string | null,
+  stayType?: string | null
+): string {
+  const formatted = formatTimeLabel(custom)
+  if (formatted) return formatted
+  return usualTime(field, slug, stayType)
+}
+
+/** Saved arrival time, or the villa's usual time when none was set. */
+export function resolveCheckInTime(
+  custom: string | null | undefined,
+  slug?: string | null,
+  stayType?: string | null
+): string {
+  return resolveTime(custom, 'checkIn', slug, stayType)
+}
+
+/** Saved departure time, or the villa's usual time when none was set. */
+export function resolveCheckOutTime(
+  custom: string | null | undefined,
+  slug?: string | null,
+  stayType?: string | null
+): string {
+  return resolveTime(custom, 'checkOut', slug, stayType)
+}
+
+function nextTimeValue(
+  currentTime: string,
+  field: StayTimeField,
+  previousStayType: string | null | undefined,
+  nextStayType: string | null | undefined,
+  slug?: string | null
+): string {
+  const previousDefault = toTimeInputValue(usualTime(field, slug, previousStayType))
+  const nextDefault = toTimeInputValue(usualTime(field, slug, nextStayType))
+  const current = (currentTime || '').trim()
+  if (!current || current === previousDefault) return nextDefault
+  return current
+}
+
+/**
+ * Keep a custom arrival time when the stay type changes.
+ * A blank time, or a time that still matches the previous usual arrival, follows the new stay type.
+ */
+export function nextCheckInTimeValue(
+  currentTime: string,
+  previousStayType: string | null | undefined,
+  nextStayType: string | null | undefined,
+  slug?: string | null
+): string {
+  return nextTimeValue(currentTime, 'checkIn', previousStayType, nextStayType, slug)
+}
+
+/** Same rule as nextCheckInTimeValue, for the departure time. */
+export function nextCheckOutTimeValue(
+  currentTime: string,
+  previousStayType: string | null | undefined,
+  nextStayType: string | null | undefined,
+  slug?: string | null
+): string {
+  return nextTimeValue(currentTime, 'checkOut', previousStayType, nextStayType, slug)
+}

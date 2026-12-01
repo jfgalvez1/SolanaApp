@@ -17,14 +17,13 @@ import {
 } from 'date-fns'
 import { Database } from '../lib/database.types'
 import { isOccupyingStatus, occupiesDate } from '../lib/reservationOverlap'
-import { stayTimes } from '../lib/pricing'
-import { stayTypeLabel } from '../lib/stayType'
+import { resolveCheckInTime, resolveCheckOutTime, stayTypeLabel } from '../lib/stayType'
 import StayHours from './StayHours'
 
 type ReservationRow = Database['public']['Tables']['reservations']['Row']
 
 type CalendarReservation = Pick<ReservationRow, 'id' | 'check_in' | 'check_out' | 'status'> &
-  Partial<Pick<ReservationRow, 'guest_name' | 'contact_number' | 'pax' | 'total_price' | 'notes' | 'check_in_preference' | 'stay_type'>>
+  Partial<Pick<ReservationRow, 'guest_name' | 'contact_number' | 'pax' | 'total_price' | 'notes' | 'check_in_preference' | 'stay_type' | 'check_in_time' | 'check_out_time'>>
 
 const WIFI_PASSWORD = 'SolanaVilla24'
 
@@ -43,7 +42,8 @@ function villaLabel(slug?: string | null): string | null {
 }
 
 function buildGuestCopyText(res: CalendarReservation, propertySlug: string | null | undefined, villa: string | null) {
-  const times = stayTimes({ slug: propertySlug }, res.stay_type)
+  const checkInTime = resolveCheckInTime(res.check_in_time, propertySlug, res.stay_type)
+  const checkOutTime = resolveCheckOutTime(res.check_out_time, propertySlug, res.stay_type)
   return [
     ...(villa ? [`Villa: ${villa}`, ''] : []),
     `Guest Name(s): ${res.guest_name}`,
@@ -54,11 +54,11 @@ function buildGuestCopyText(res: CalendarReservation, propertySlug: string | nul
     '',
     ...(res.stay_type ? [`Stay: ${stayTypeLabel(res.stay_type)}`, ''] : []),
     `Check-in Date: ${formatLongDate(res.check_in)}`,
-    `Check-in Time: ${times.checkIn}`,
+    `Check-in Time: ${checkInTime}`,
     ...(res.check_in_preference ? [`Check-in Preference: ${res.check_in_preference}`] : []),
     '',
     `Check-out Date: ${formatLongDate(res.check_out)}`,
-    `Check-out Time: ${times.checkOut}`,
+    `Check-out Time: ${checkOutTime}`,
     '',
     `Amount Due: ${formatPeso(res.total_price ?? 0)} (to be paid upon check-in)`,
     '',
@@ -327,14 +327,14 @@ export default function Calendar({ reservations, currentMonth: externalMonth, on
                       {res.stay_type && <div><strong>Stay:</strong> {stayTypeLabel(res.stay_type)}</div>}
                       <div>
                         <div><strong>Check-in Date:</strong> {formatLongDate(res.check_in)}</div>
-                        <div><strong>Check-in Time:</strong> {stayTimes({ slug: propertySlug }, res.stay_type).checkIn}</div>
+                        <div><strong>Check-in Time:</strong> {resolveCheckInTime(res.check_in_time, propertySlug, res.stay_type)}</div>
                         {res.check_in_preference && (
                           <div><strong>Check-in Preference:</strong> {res.check_in_preference}</div>
                         )}
                       </div>
                       <div>
                         <div><strong>Check-out Date:</strong> {formatLongDate(res.check_out)}</div>
-                        <div><strong>Check-out Time:</strong> {stayTimes({ slug: propertySlug }, res.stay_type).checkOut}</div>
+                        <div><strong>Check-out Time:</strong> {resolveCheckOutTime(res.check_out_time, propertySlug, res.stay_type)}</div>
                       </div>
                       <div><strong>Amount Due:</strong> {formatPeso(res.total_price ?? 0)} (to be paid upon check-in)</div>
                       <div><strong>WiFi Password:</strong> {WIFI_PASSWORD}</div>

@@ -54,6 +54,47 @@ button {
   margin-bottom: 1rem;
 }
 
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  min-width: 0;
+}
+
+.field-label {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.field .input-field {
+  margin-bottom: 0;
+}
+
+.field-hint {
+  font-size: 0.75rem;
+  line-height: 1.35;
+  color: var(--text-muted);
+}
+
+.date-time-inputs,
+.check-in-inputs {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.date-time-inputs input[type='date'],
+.check-in-inputs input[type='date'] {
+  flex: 1.4;
+  min-width: 0;
+}
+
+.date-time-inputs input[type='time'],
+.check-in-inputs input[type='time'] {
+  flex: 1;
+  min-width: 7.25rem;
+}
+
 .app-container {
   min-height: 100vh;
   display: flex;

@@ -14,9 +14,17 @@ import { checkInPreferenceOptions } from '../../lib/checkInPreference'
 import {
   checkoutFollowsCheckIn,
   checkoutOrderMessage,
+  defaultCheckInTimeValue,
+  defaultCheckOutTimeValue,
+  nextCheckInTimeValue,
+  nextCheckOutTimeValue,
   readStayType,
+  resolveCheckInTime,
+  resolveCheckOutTime,
+  stayTimesFor,
   stayTypeLabel,
   stayTypeOptions,
+  toTimeInputValue,
 } from '../../lib/stayType'
 import { useBookingRequestAlerts } from '../../components/BookingRequestAlerts'
 
@@ -34,6 +42,8 @@ type EditForm = {
   contact_number: string
   check_in_preference: string
   stay_type: string
+  check_in_time: string
+  check_out_time: string
 }
 
 const emptyEdit = (): EditForm => ({
@@ -47,6 +57,8 @@ const emptyEdit = (): EditForm => ({
   contact_number: '',
   check_in_preference: '',
   stay_type: '',
+  check_in_time: '',
+  check_out_time: '',
 })
 
 export default function BookingRequestsPage() {
@@ -118,6 +130,8 @@ export default function BookingRequestsPage() {
       contact_number: req.contact_number || '',
       check_in_preference: req.check_in_preference || '',
       stay_type: readStayType(req),
+      check_in_time: toTimeInputValue(req.check_in_time),
+      check_out_time: toTimeInputValue(req.check_out_time),
     })
   }
 
@@ -156,6 +170,20 @@ export default function BookingRequestsPage() {
           )
         }
       }
+      if (name === 'stay_type') {
+        next.check_in_time = nextCheckInTimeValue(
+          prev.check_in_time,
+          prev.stay_type,
+          value,
+          currentProperty?.slug
+        )
+        next.check_out_time = nextCheckOutTimeValue(
+          prev.check_out_time,
+          prev.stay_type,
+          value,
+          currentProperty?.slug
+        )
+      }
       return next
     })
   }
@@ -176,6 +204,15 @@ export default function BookingRequestsPage() {
       alert(paxLimit == null ? 'Enter at least 1 guest' : `Guests cannot exceed ${paxLimit}`)
       return
     }
+
+    const checkInTime =
+      form.check_in_time.trim() ||
+      defaultCheckInTimeValue(currentProperty.slug, form.stay_type) ||
+      null
+    const checkOutTime =
+      form.check_out_time.trim() ||
+      defaultCheckOutTimeValue(currentProperty.slug, form.stay_type) ||
+      null
 
     setSaving(true)
     try {
@@ -198,6 +235,8 @@ export default function BookingRequestsPage() {
             contact_number: form.contact_number.trim() || null,
             check_in_preference: form.check_in_preference.trim() || null,
             stay_type: form.stay_type.trim() || null,
+            check_in_time: checkInTime,
+            check_out_time: checkOutTime,
           },
         ])
         .select('id')
@@ -218,6 +257,8 @@ export default function BookingRequestsPage() {
           contact_number: form.contact_number.trim() || null,
           check_in_preference: form.check_in_preference.trim() || null,
           stay_type: form.stay_type.trim() || null,
+          check_in_time: checkInTime,
+          check_out_time: checkOutTime,
           reservation_id: reservation.id,
           reviewed_at: new Date().toISOString(),
           overlap_warning: null,
@@ -229,7 +270,16 @@ export default function BookingRequestsPage() {
       closeReview()
       fetchData()
     } catch (error: any) {
-      alert('Could not approve: ' + error.message)
+      const message = String(error?.message || error)
+      if (/check_out_time/i.test(message)) {
+        alert('Check-out time is not in the database yet. In the Supabase SQL Editor, run supabase/migrations/010_check_out_time.sql, then approve again.')
+        return
+      }
+      if (/check_in_time/i.test(message)) {
+        alert('Check-in time is not in the database yet. In the Supabase SQL Editor, run supabase/migrations/009_check_in_time.sql, then approve again.')
+        return
+      }
+      alert('Could not approve: ' + message)
     } finally {
       setSaving(false)
     }
@@ -332,30 +382,71 @@ export default function BookingRequestsPage() {
             )}
             <form onSubmit={handleApprove}>
               <div className="grid-3">
-                <input
-                  name="guest_name"
-                  className="input-field"
-                  value={form.guest_name}
-                  onChange={handleFormChange}
-                  placeholder="Guest name"
-                  required
-                />
-                <input
-                  name="check_in"
-                  type="date"
-                  className="input-field"
-                  value={form.check_in}
-                  onChange={handleFormChange}
-                  required
-                />
-                <input
-                  name="check_out"
-                  type="date"
-                  className="input-field"
-                  value={form.check_out}
-                  onChange={handleFormChange}
-                  required
-                />
+                <label className="field">
+                  <span className="field-label">Guest name</span>
+                  <input
+                    name="guest_name"
+                    className="input-field"
+                    value={form.guest_name}
+                    onChange={handleFormChange}
+                    placeholder="Guest name"
+                    required
+                  />
+                </label>
+                <div className="field">
+                  <span className="field-label">Check-in</span>
+                  <div className="date-time-inputs">
+                    <input
+                      name="check_in"
+                      type="date"
+                      className="input-field"
+                      aria-label="Check-in date"
+                      value={form.check_in}
+                      onChange={handleFormChange}
+                      required
+                    />
+                    <input
+                      name="check_in_time"
+                      type="time"
+                      step={60}
+                      className="input-field"
+                      aria-label="Check-in time"
+                      value={form.check_in_time || defaultCheckInTimeValue(currentProperty?.slug, form.stay_type)}
+                      onChange={handleFormChange}
+                      required
+                    />
+                  </div>
+                  <span className="field-hint">
+                    Usual arrival is {stayTimesFor(currentProperty?.slug, form.stay_type).checkIn}. Change the date or time if this guest is arriving differently.
+                  </span>
+                </div>
+                <div className="field">
+                  <span className="field-label">Check-out</span>
+                  <div className="date-time-inputs">
+                    <input
+                      name="check_out"
+                      type="date"
+                      className="input-field"
+                      aria-label="Check-out date"
+                      value={form.check_out}
+                      onChange={handleFormChange}
+                      required
+                    />
+                    <input
+                      name="check_out_time"
+                      type="time"
+                      step={60}
+                      className="input-field"
+                      aria-label="Check-out time"
+                      value={form.check_out_time || defaultCheckOutTimeValue(currentProperty?.slug, form.stay_type)}
+                      onChange={handleFormChange}
+                      required
+                    />
+                  </div>
+                  <span className="field-hint">
+                    Usual departure is {stayTimesFor(currentProperty?.slug, form.stay_type).checkOut}. Change the date or time if this guest is leaving differently.
+                  </span>
+                </div>
                 {guestLimit(currentProperty) == null ? (
                   <input
                     name="pax"
@@ -567,10 +658,16 @@ export default function BookingRequestsPage() {
                         </td>
                         <td>
                           {formatDate(req.check_in)}
+                          <span style={{ color: 'var(--text-muted)' }}>
+                            {' '}{resolveCheckInTime(req.check_in_time, currentProperty?.slug, readStayType(req))}
+                          </span>
                           <span style={{ color: 'var(--text-muted)', margin: '0 0.25rem' }}>
                             to
                           </span>
                           {formatDate(req.check_out)}
+                          <span style={{ color: 'var(--text-muted)' }}>
+                            {' '}{resolveCheckOutTime(req.check_out_time, currentProperty?.slug, readStayType(req))}
+                          </span>
                         </td>
                         <td style={{ textAlign: 'center' }}>{req.pax}</td>
                         <td>₱{Number(req.suggested_price)}</td>

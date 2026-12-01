@@ -14,8 +14,16 @@ import { checkInPreferenceOptions } from '../../lib/checkInPreference'
 import {
   checkoutFollowsCheckIn,
   checkoutOrderMessage,
+  defaultCheckInTimeValue,
+  defaultCheckOutTimeValue,
+  nextCheckInTimeValue,
+  nextCheckOutTimeValue,
+  resolveCheckInTime,
+  resolveCheckOutTime,
+  stayTimesFor,
   stayTypeLabel,
   stayTypeOptions,
+  toTimeInputValue,
 } from '../../lib/stayType'
 
 type Reservation = Database['public']['Tables']['reservations']['Row']
@@ -44,7 +52,9 @@ export default function Reservations() {
     notes: '',
     contact_number: '',
     check_in_preference: '',
-    stay_type: ''
+    stay_type: '',
+    check_in_time: '',
+    check_out_time: ''
   })
 
   const today = getLocalToday()
@@ -61,7 +71,9 @@ export default function Reservations() {
       notes: '',
       contact_number: '',
       check_in_preference: '',
-      stay_type: ''
+      stay_type: '',
+      check_in_time: '',
+      check_out_time: ''
     })
     setPax(currentProperty?.included_pax ?? 2)
   }
@@ -156,6 +168,14 @@ export default function Reservations() {
         contact_number: (formData.contact_number || '').trim() || null,
         check_in_preference: (formData.check_in_preference || '').trim() || null,
         stay_type: (formData.stay_type || '').trim() || null,
+        check_in_time:
+          (formData.check_in_time || '').trim() ||
+          defaultCheckInTimeValue(currentProperty.slug, formData.stay_type) ||
+          null,
+        check_out_time:
+          (formData.check_out_time || '').trim() ||
+          defaultCheckOutTimeValue(currentProperty.slug, formData.stay_type) ||
+          null,
         user_id: user.id,
         property_id: currentProperty.id,
         status: formData.status as Database['public']['Tables']['reservations']['Row']['status']
@@ -182,7 +202,16 @@ export default function Reservations() {
       resetForm()
       fetchReservations()
     } catch (error: any) {
-      alert('Error saving reservation: ' + error.message)
+      const message = String(error?.message || error)
+      if (/check_out_time/i.test(message)) {
+        alert('Check-out time is not in the database yet. In the Supabase SQL Editor, run supabase/migrations/010_check_out_time.sql, then save again.')
+        return
+      }
+      if (/check_in_time/i.test(message)) {
+        alert('Check-in time is not in the database yet. In the Supabase SQL Editor, run supabase/migrations/009_check_in_time.sql, then save again.')
+        return
+      }
+      alert('Error saving reservation: ' + message)
     }
   }
 
@@ -197,7 +226,9 @@ export default function Reservations() {
       notes: reservation.notes,
       contact_number: reservation.contact_number || '',
       check_in_preference: reservation.check_in_preference || '',
-      stay_type: reservation.stay_type || ''
+      stay_type: reservation.stay_type || '',
+      check_in_time: toTimeInputValue(reservation.check_in_time),
+      check_out_time: toTimeInputValue(reservation.check_out_time)
     })
     setPax(reservation.pax ?? 2)
     setShowForm(true)
@@ -229,6 +260,20 @@ export default function Reservations() {
           newData.total_price = calculateTotalPrice(startStr, endStr, pax, currentProperty)
         }
       }
+      if (name === 'stay_type') {
+        newData.check_in_time = nextCheckInTimeValue(
+          prev.check_in_time || '',
+          prev.stay_type,
+          value as string,
+          currentProperty?.slug
+        )
+        newData.check_out_time = nextCheckOutTimeValue(
+          prev.check_out_time || '',
+          prev.stay_type,
+          value as string,
+          currentProperty?.slug
+        )
+      }
       return newData
     })
   }
@@ -236,7 +281,7 @@ export default function Reservations() {
   const handleExportCSV = () => {
     if (displayedReservations.length === 0) return
 
-    const headers = ['Guest Name', 'Contact Number', 'Check In', 'Check Out', 'Stay Type', 'Check-in Preference', 'Pax', 'Total Price', 'Status', 'Notes']
+    const headers = ['Guest Name', 'Contact Number', 'Check In', 'Check-in Time', 'Check Out', 'Check-out Time', 'Stay Type', 'Check-in Preference', 'Pax', 'Total Price', 'Status', 'Notes']
     
     const csvRows = [headers.join(',')]
     
@@ -245,7 +290,9 @@ export default function Reservations() {
         `"${(res.guest_name || '').replace(/"/g, '""')}"`,
         `"${(res.contact_number || '').replace(/"/g, '""')}"`,
         `"${res.check_in || ''}"`,
+        `"${resolveCheckInTime(res.check_in_time, currentProperty?.slug, res.stay_type).replace(/"/g, '""')}"`,
         `"${res.check_out || ''}"`,
+        `"${resolveCheckOutTime(res.check_out_time, currentProperty?.slug, res.stay_type).replace(/"/g, '""')}"`,
         `"${stayTypeLabel(res.stay_type).replace(/"/g, '""')}"`,
         `"${(res.check_in_preference || '').replace(/"/g, '""')}"`,
         res.pax ?? 2,
@@ -327,9 +374,48 @@ export default function Reservations() {
             <h3>{editingId ? 'Edit Reservation' : 'New Reservation'}</h3>
             <form onSubmit={handleCreate}>
               <div className="grid-3">
-                <input name="guest_name" placeholder="Guest Name" value={formData.guest_name} onChange={handleChange} className="input-field" required />
-                <input name="check_in" type="date" min={editingId ? undefined : today} placeholder="Check In" value={formData.check_in} onChange={handleChange} className="input-field" required />
-                <input name="check_out" type="date" min={editingId ? undefined : (formData.check_in || today)} placeholder="Check Out" value={formData.check_out} onChange={handleChange} className="input-field" required />
+                <label className="field">
+                  <span className="field-label">Guest name</span>
+                  <input name="guest_name" placeholder="Guest Name" value={formData.guest_name} onChange={handleChange} className="input-field" required />
+                </label>
+                <div className="field">
+                  <span className="field-label">Check-in</span>
+                  <div className="date-time-inputs">
+                    <input name="check_in" type="date" min={editingId ? undefined : today} aria-label="Check-in date" value={formData.check_in} onChange={handleChange} className="input-field" required />
+                    <input
+                      name="check_in_time"
+                      type="time"
+                      step={60}
+                      aria-label="Check-in time"
+                      value={formData.check_in_time || defaultCheckInTimeValue(currentProperty?.slug, formData.stay_type)}
+                      onChange={handleChange}
+                      className="input-field"
+                      required
+                    />
+                  </div>
+                  <span className="field-hint">
+                    Usual arrival is {stayTimesFor(currentProperty?.slug, formData.stay_type).checkIn}. Change the date or time if this guest is arriving differently.
+                  </span>
+                </div>
+                <div className="field">
+                  <span className="field-label">Check-out</span>
+                  <div className="date-time-inputs">
+                    <input name="check_out" type="date" min={editingId ? undefined : (formData.check_in || today)} aria-label="Check-out date" value={formData.check_out} onChange={handleChange} className="input-field" required />
+                    <input
+                      name="check_out_time"
+                      type="time"
+                      step={60}
+                      aria-label="Check-out time"
+                      value={formData.check_out_time || defaultCheckOutTimeValue(currentProperty?.slug, formData.stay_type)}
+                      onChange={handleChange}
+                      className="input-field"
+                      required
+                    />
+                  </div>
+                  <span className="field-hint">
+                    Usual departure is {stayTimesFor(currentProperty?.slug, formData.stay_type).checkOut}. Change the date or time if this guest is leaving differently.
+                  </span>
+                </div>
                 {guestLimit(currentProperty) == null ? (
                   <input
                     name="pax"
@@ -472,9 +558,15 @@ export default function Reservations() {
                       <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>{res.notes}</div>
                     </td>
                     <td>
-                      {new Date(res.check_in).toLocaleDateString('en-US', { month: 'long', day: '2-digit', year: 'numeric' })} 
+                      {new Date(res.check_in).toLocaleDateString('en-US', { month: 'long', day: '2-digit', year: 'numeric' })}
+                      <span style={{ color: 'var(--text-muted)' }}>
+                        {' '}{resolveCheckInTime(res.check_in_time, currentProperty?.slug, res.stay_type)}
+                      </span>
                       <span style={{ color: 'var(--text-muted)', margin: '0 0.25rem' }}>to</span> 
                       {new Date(res.check_out).toLocaleDateString('en-US', { month: 'long', day: '2-digit', year: 'numeric' })}
+                      <span style={{ color: 'var(--text-muted)' }}>
+                        {' '}{resolveCheckOutTime(res.check_out_time, currentProperty?.slug, res.stay_type)}
+                      </span>
                     </td>
                     <td style={{ textAlign: 'center' }}>{res.pax ?? 2}</td>
                     <td>
