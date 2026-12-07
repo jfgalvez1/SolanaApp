@@ -10,12 +10,33 @@ import { describeEdits, expenseChanges, formatPeso, logActivity, warnIfActivityF
 type Expense = Database['public']['Tables']['expenses']['Row']
 type NewExpense = Database['public']['Tables']['expenses']['Insert']
 
+function splitAmount(total: number, parts: number): number[] {
+  const cents = Math.round(Number(total) * 100)
+  const base = Math.floor(cents / parts)
+  let remainder = cents - base * parts
+  return Array.from({ length: parts }, () => {
+    const share = base + (remainder > 0 ? 1 : 0)
+    if (remainder > 0) remainder -= 1
+    return share / 100
+  })
+}
+
+function splitPreview(total: number, properties: { name: string }[]): string {
+  if (!Number.isFinite(total) || total <= 0 || properties.length < 2) {
+    return 'The amount is divided evenly and saved once for each villa.'
+  }
+  const shares = splitAmount(total, properties.length)
+  const parts = properties.map((property, index) => `${formatPeso(shares[index])} on ${property.name}`)
+  return `${formatPeso(total)} becomes ${parts.join(' and ')}.`
+}
+
 export default function Expenses() {
-  const { currentProperty } = useProperty()
+  const { currentProperty, properties } = useProperty()
   const [expenses, setExpenses] = useState<Expense[]>([])
   const [loading, setLoading] = useState(true)
   const [showForm, setShowForm] = useState(false)
   const [editingId, setEditingId] = useState<string | null>(null)
+  const [splitBoth, setSplitBoth] = useState(false)
   const [selectedMonth, setSelectedMonth] = useState(format(new Date(), 'yyyy-MM'))
   const [formData, setFormData] = useState<Omit<NewExpense, 'id' | 'created_at' | 'user_id' | 'property_id'>>({
     description: '',
@@ -91,6 +112,43 @@ export default function Expenses() {
           })
           warnIfActivityFailed(logged)
         }
+      } else if (splitBoth && properties.length >= 2) {
+        const total = Number(newExpense.amount)
+        if (!Number.isFinite(total) || total <= 0) {
+          throw new Error('Enter an amount greater than 0 to split across both villas')
+        }
+        const shares = splitAmount(total, properties.length)
+        const rows = properties.map((property, index) => ({
+          description,
+          amount: shares[index],
+          category: newExpense.category,
+          date: newExpense.date,
+          user_id: user.id,
+          property_id: property.id,
+        }))
+        const { data: created, error: insertError } = await supabase
+          .from('expenses')
+          .insert(rows)
+          .select('id, property_id')
+        if (insertError) throw insertError
+        if (!created || created.length !== properties.length) {
+          throw new Error('Could not save the expense on both villas')
+        }
+
+        const splitNote = properties.length === 2 ? 'both villas' : `${properties.length} villas`
+        let logError: string | undefined
+        for (const row of created) {
+          const share = shares[properties.findIndex(property => property.id === row.property_id)]
+          const logged = await logActivity({
+            propertyId: row.property_id,
+            action: 'expense.created',
+            entityType: 'expense',
+            entityId: row.id,
+            summary: `You added ${description}, ${formatPeso(share)} (split from ${formatPeso(total)} across ${splitNote})`,
+          })
+          if (!logged.ok && !logError) logError = logged.error
+        }
+        if (logError) warnIfActivityFailed({ ok: false, error: logError })
       } else {
         const { data: created, error: insertError } = await supabase
           .from('expenses')
@@ -111,6 +169,7 @@ export default function Expenses() {
       
       setShowForm(false)
       setEditingId(null)
+      setSplitBoth(false)
       setFormData({ description: '', amount: 0, category: 'other', date: new Date().toISOString().split('T')[0] })
       fetchExpenses()
     } catch (error: any) {
@@ -119,6 +178,7 @@ export default function Expenses() {
   }
 
   const handleEdit = (expense: Expense) => {
+    setSplitBoth(false)
     setEditingId(expense.id)
     setFormData({
       description: expense.description,
@@ -223,6 +283,7 @@ export default function Expenses() {
               setShowForm(!showForm)
               if (showForm) {
                 setEditingId(null)
+                setSplitBoth(false)
                 setFormData({ description: '', amount: 0, category: 'other', date: new Date().toISOString().split('T')[0] })
               }
             }}>
@@ -246,7 +307,27 @@ export default function Expenses() {
                 </select>
                 <input name="date" type="date" value={formData.date || ''} onChange={handleChange} className="input-field" required />
               </div>
-              <button type="submit" className="btn-primary" style={{ marginTop: '1rem' }}>{editingId ? 'Update' : 'Save'} Expense</button>
+              {!editingId && properties.length >= 2 && (
+                <label style={{ display: 'flex', alignItems: 'flex-start', gap: '0.5rem', margin: '0.25rem 0 0.5rem' }}>
+                  <input
+                    type="checkbox"
+                    checked={splitBoth}
+                    onChange={(e) => setSplitBoth(e.target.checked)}
+                    style={{ marginTop: '0.2rem' }}
+                  />
+                  <span>
+                    Split across both villas
+                    <span className="field-hint" style={{ display: 'block' }}>
+                      {splitBoth
+                        ? splitPreview(Number(formData.amount), properties)
+                        : 'Turn this on to divide the amount evenly and save it once for each villa.'}
+                    </span>
+                  </span>
+                </label>
+              )}
+              <button type="submit" className="btn-primary" style={{ marginTop: '1rem' }}>
+                {editingId ? 'Update Expense' : splitBoth ? 'Save on both villas' : 'Save Expense'}
+              </button>
             </form>
           </div>
         )}
