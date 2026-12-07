@@ -25,7 +25,10 @@ type ReservationRow = Database['public']['Tables']['reservations']['Row']
 type CalendarReservation = Pick<ReservationRow, 'id' | 'check_in' | 'check_out' | 'status'> &
   Partial<Pick<ReservationRow, 'guest_name' | 'contact_number' | 'pax' | 'total_price' | 'notes' | 'check_in_preference' | 'stay_type' | 'check_in_time' | 'check_out_time'>>
 
-const WIFI_PASSWORD = 'SolanaVilla24'
+function wifiPassword(slug?: string | null): string {
+  if (slug === 'villa-2') return 'solanavilla2026'
+  return 'SolanaVilla24'
+}
 
 function formatLongDate(iso: string) {
   return format(parseISO(iso), 'MMMM d, yyyy')
@@ -62,7 +65,7 @@ function buildGuestCopyText(res: CalendarReservation, propertySlug: string | nul
     '',
     `Amount Due: ${formatPeso(res.total_price ?? 0)} (to be paid upon check-in)`,
     '',
-    `WiFi Password: ${WIFI_PASSWORD}`,
+    `WiFi Password: ${wifiPassword(propertySlug)}`,
   ].join('\n')
 }
 
@@ -337,7 +340,7 @@ export default function Calendar({ reservations, currentMonth: externalMonth, on
                         <div><strong>Check-out Time:</strong> {resolveCheckOutTime(res.check_out_time, propertySlug, res.stay_type)}</div>
                       </div>
                       <div><strong>Amount Due:</strong> {formatPeso(res.total_price ?? 0)} (to be paid upon check-in)</div>
-                      <div><strong>WiFi Password:</strong> {WIFI_PASSWORD}</div>
+                      <div><strong>WiFi Password:</strong> {wifiPassword(propertySlug)}</div>
                     </div>
                     {res.notes?.trim() && (
                       <div style={{ marginTop: '0.75rem', paddingTop: '0.75rem', borderTop: '1px solid var(--border, #e2e8f0)', fontSize: '0.875rem', color: 'var(--text-muted)' }}>
