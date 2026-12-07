@@ -266,6 +266,51 @@ export interface Database {
         }
         Relationships: []
       }
+      activity_logs: {
+        Row: {
+          id: string
+          property_id: string
+          actor_id: string | null
+          actor_name: string
+          action: string
+          entity_type: string
+          entity_id: string | null
+          related_type: string | null
+          related_id: string | null
+          summary: string
+          changes: Json
+          created_at: string
+        }
+        Insert: {
+          id?: string
+          property_id: string
+          actor_id?: string | null
+          actor_name: string
+          action: string
+          entity_type: string
+          entity_id?: string | null
+          related_type?: string | null
+          related_id?: string | null
+          summary: string
+          changes?: Json
+          created_at?: string
+        }
+        Update: {
+          id?: string
+          property_id?: string
+          actor_id?: string | null
+          actor_name?: string
+          action?: string
+          entity_type?: string
+          entity_id?: string | null
+          related_type?: string | null
+          related_id?: string | null
+          summary?: string
+          changes?: Json
+          created_at?: string
+        }
+        Relationships: []
+      }
       profiles: {
         Row: {
           id: string

@@ -45,6 +45,8 @@ Then run `009_check_in_time.sql` so a reservation can store an arrival time othe
 
 Then run `010_check_out_time.sql` so a reservation can store a departure time other than the usual check-out.
 
+Then run `011_activity_logs.sql` so approvals, reservations, and expenses are written to the activity log.
+
 ## Phase 2: Deploy app
 
 Deploy the updated app only after Step 6 passes.

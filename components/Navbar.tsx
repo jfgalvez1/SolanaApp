@@ -69,6 +69,7 @@ const Navbar = () => {
             </span>
           )}
         </Link>
+        <Link href="/activity" className={`nav-link ${pathname === '/activity' ? 'active' : ''}`}>Activity</Link>
         <Link href="/expenses" className={`nav-link ${pathname === '/expenses' ? 'active' : ''}`}>Expenses</Link>
         <Link href="/safety-lock" className={`nav-link ${pathname === '/safety-lock' ? 'active' : ''}`}>Safety Lock</Link>
         <Link href="/profile" className={`nav-link ${pathname === '/profile' ? 'active' : ''}`}>Profile</Link>

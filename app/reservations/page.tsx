@@ -11,6 +11,14 @@ import {
   isOccupyingStatus
 } from '../../lib/reservationOverlap'
 import { checkInPreferenceOptions } from '../../lib/checkInPreference'
+import ActivityHistory from '../../components/ActivityHistory'
+import {
+  describeEdits,
+  formatStayRange,
+  logActivity,
+  reservationChanges,
+  warnIfActivityFailed,
+} from '../../lib/activityLog'
 import {
   checkoutFollowsCheckIn,
   checkoutOrderMessage,
@@ -181,21 +189,50 @@ export default function Reservations() {
         status: formData.status as Database['public']['Tables']['reservations']['Row']['status']
       }
 
-      let error
+      const previous = editingId ? reservations.find(item => item.id === editingId) : undefined
+      const guestName = newReservation.guest_name.trim()
+      const stayRange = formatStayRange(newReservation.check_in, newReservation.check_out)
+
       if (editingId) {
         const { error: updateError } = await supabase
           .from('reservations')
           .update(newReservation)
           .eq('id', editingId)
-        error = updateError
+        if (updateError) throw updateError
+
+        const changes = previous
+          ? reservationChanges(previous, newReservation, currentProperty.slug)
+          : []
+        if (!previous || changes.length > 0) {
+          const logged = await logActivity({
+            propertyId: currentProperty.id,
+            action: 'reservation.updated',
+            entityType: 'reservation',
+            entityId: editingId,
+            summary: changes.length
+              ? `You changed ${previous?.guest_name || guestName}: ${describeEdits(changes)}`
+              : `You updated the reservation for ${guestName}`,
+            changes,
+          })
+          warnIfActivityFailed(logged)
+        }
       } else {
-        const { error: insertError } = await supabase
+        const { data: created, error: insertError } = await supabase
           .from('reservations')
           .insert([newReservation])
-        error = insertError
+          .select('id')
+          .single()
+        if (insertError) throw insertError
+
+        const logged = await logActivity({
+          propertyId: currentProperty.id,
+          action: 'reservation.created',
+          entityType: 'reservation',
+          entityId: created.id,
+          summary: `You added a reservation for ${guestName}, ${stayRange}`,
+        })
+        warnIfActivityFailed(logged)
       }
-      
-      if (error) throw error
       
       setShowForm(false)
       setEditingId(null)
@@ -236,9 +273,26 @@ export default function Reservations() {
 
   const handleDelete = async (id: string) => {
     if (!window.confirm('Are you sure you want to delete this reservation?')) return
+    const existing = reservations.find(item => item.id === id)
     try {
       const { error } = await supabase.from('reservations').delete().eq('id', id)
       if (error) throw error
+      if (currentProperty) {
+        const guestName = existing?.guest_name?.trim() || 'a guest'
+        const stayRange = existing
+          ? formatStayRange(existing.check_in, existing.check_out)
+          : ''
+        const logged = await logActivity({
+          propertyId: currentProperty.id,
+          action: 'reservation.deleted',
+          entityType: 'reservation',
+          entityId: id,
+          summary: stayRange
+            ? `You deleted the reservation for ${guestName}, ${stayRange}`
+            : `You deleted the reservation for ${guestName}`,
+        })
+        warnIfActivityFailed(logged)
+      }
       fetchReservations()
     } catch (error: any) {
       alert('Error deleting: ' + error.message)
@@ -472,6 +526,9 @@ export default function Reservations() {
                 {editingId ? 'Update' : 'Save'} Reservation
               </button>
             </form>
+            {editingId && (
+              <ActivityHistory entityType="reservation" entityId={editingId} />
+            )}
           </div>
         )}
 

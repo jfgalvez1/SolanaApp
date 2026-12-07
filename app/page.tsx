@@ -9,6 +9,7 @@ import CircularProgress from '../components/CircularProgress'
 import { format, parseISO, isSameMonth, endOfMonth, endOfYear, eachMonthOfInterval, addMonths, startOfYear, getDaysInMonth, eachDayOfInterval } from 'date-fns'
 import { findOverlappingReservations, isOccupyingStatus, occupiesDate } from '../lib/reservationOverlap'
 import { guestLimit } from '../lib/pricing'
+import { logActivity, warnIfActivityFailed } from '../lib/activityLog'
 
 interface Stats {
   monthlyRevenue: number
@@ -315,8 +316,9 @@ export default function Dashboard() {
     check_out: string
     status: string
     pax?: number | null
+    guest_name?: string | null
   }) => {
-    if (!otherProperty || !otherVillaLabel) throw new Error('The other villa is not available.')
+    if (!currentProperty || !otherProperty || !otherVillaLabel) throw new Error('The other villa is not available.')
 
     const guests = reservation.pax ?? 2
     const limit = guestLimit(otherProperty)
@@ -350,6 +352,27 @@ export default function Dashboard() {
 
     if (error) throw error
     if (!data?.length) throw new Error('Could not move this booking.')
+
+    const fromLabel = currentProperty.slug === 'villa-1'
+      ? 'Solana 1'
+      : currentProperty.slug === 'villa-2'
+        ? 'Solana 2'
+        : currentProperty.name
+    const guestName = reservation.guest_name?.trim() || 'a guest'
+    const logged = await logActivity({
+      propertyId: otherProperty.id,
+      action: 'reservation.moved',
+      entityType: 'reservation',
+      entityId: reservation.id,
+      summary: `You moved ${guestName} from ${fromLabel} to ${otherVillaLabel}`,
+      changes: [{
+        field: 'villa',
+        from: fromLabel,
+        to: otherVillaLabel,
+        from_id: currentProperty.id,
+      }],
+    })
+    warnIfActivityFailed(logged)
 
     setFinanceReservations(current =>
       current.map(item => item.id === reservation.id ? { ...item, property_id: otherProperty.id } : item)

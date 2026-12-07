@@ -8,6 +8,7 @@ import {
   checkoutOrderMessage,
   DAY_TOUR_STAY,
 } from '../../../../lib/stayType'
+import { formatStayRange, recordActivity } from '../../../../lib/activityLog'
 
 type FormBookingBody = {
   secret?: string
@@ -188,6 +189,19 @@ export async function POST(request: NextRequest) {
     }
 
     if (insertError) throw insertError
+
+    if (bookingRequest?.id) {
+      const logged = await recordActivity(admin, {
+        propertyId: property.id,
+        actorId: null,
+        actorName: 'Google Form',
+        action: 'booking_request.submitted',
+        entityType: 'booking_request',
+        entityId: bookingRequest.id,
+        summary: `Google Form submitted a request for ${guestName}, ${formatStayRange(checkIn, checkOut)}`,
+      })
+      if (!logged.ok) console.error('activity log:', logged.error)
+    }
 
     return NextResponse.json({
       ok: true,

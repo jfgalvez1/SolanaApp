@@ -27,6 +27,8 @@ import {
   toTimeInputValue,
 } from '../../lib/stayType'
 import { useBookingRequestAlerts } from '../../components/BookingRequestAlerts'
+import ActivityHistory from '../../components/ActivityHistory'
+import { logActivity, warnIfActivityFailed } from '../../lib/activityLog'
 
 type BookingRequest = Database['public']['Tables']['booking_requests']['Row']
 type Reservation = Database['public']['Tables']['reservations']['Row']
@@ -267,6 +269,17 @@ export default function BookingRequestsPage() {
 
       if (updateError) throw updateError
 
+      const logged = await logActivity({
+        propertyId: currentProperty.id,
+        action: 'booking_request.approved',
+        entityType: 'booking_request',
+        entityId: editing.id,
+        relatedType: 'reservation',
+        relatedId: reservation.id,
+        summary: `You approved ${form.guest_name.trim()} and created a ${form.status} reservation`,
+      })
+      warnIfActivityFailed(logged)
+
       closeReview()
       fetchData()
     } catch (error: any) {
@@ -296,6 +309,14 @@ export default function BookingRequestsPage() {
         })
         .eq('id', req.id)
       if (error) throw error
+      const logged = await logActivity({
+        propertyId: req.property_id,
+        action: 'booking_request.rejected',
+        entityType: 'booking_request',
+        entityId: req.id,
+        summary: `You rejected ${req.guest_name}`,
+      })
+      warnIfActivityFailed(logged)
       if (editing?.id === req.id) closeReview()
       fetchData()
     } catch (error: any) {
@@ -571,6 +592,7 @@ export default function BookingRequestsPage() {
                 </button>
               </div>
             </form>
+            <ActivityHistory entityType="booking_request" entityId={editing.id} />
           </div>
         )}
 

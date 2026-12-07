@@ -5,6 +5,7 @@ import AuthGuard from '../../components/AuthGuard'
 import { useProperty } from '../../components/PropertyProvider'
 import { Database } from '../../lib/database.types'
 import { addMonths, eachMonthOfInterval, format, isSameMonth, max, min, parseISO, startOfMonth, startOfYear } from 'date-fns'
+import { describeEdits, expenseChanges, formatPeso, logActivity, warnIfActivityFailed } from '../../lib/activityLog'
 
 type Expense = Database['public']['Tables']['expenses']['Row']
 type NewExpense = Database['public']['Tables']['expenses']['Insert']
@@ -61,21 +62,52 @@ export default function Expenses() {
         property_id: currentProperty.id
       }
 
-      let error
+      const previous = editingId ? expenses.find(item => item.id === editingId) : undefined
+      const description = newExpense.description.trim()
+
       if (editingId) {
         const { error: updateError } = await supabase
           .from('expenses')
           .update(newExpense)
           .eq('id', editingId)
-        error = updateError
+        if (updateError) throw updateError
+
+        const changes = previous ? expenseChanges(previous, {
+          description,
+          amount: Number(newExpense.amount),
+          category: newExpense.category || 'other',
+          date: newExpense.date || '',
+        }) : []
+        if (!previous || changes.length > 0) {
+          const logged = await logActivity({
+            propertyId: currentProperty.id,
+            action: 'expense.updated',
+            entityType: 'expense',
+            entityId: editingId,
+            summary: changes.length
+              ? `You changed ${previous?.description || description}: ${describeEdits(changes)}`
+              : `You updated ${description}`,
+            changes,
+          })
+          warnIfActivityFailed(logged)
+        }
       } else {
-        const { error: insertError } = await supabase
+        const { data: created, error: insertError } = await supabase
           .from('expenses')
           .insert([newExpense])
-        error = insertError
+          .select('id')
+          .single()
+        if (insertError) throw insertError
+
+        const logged = await logActivity({
+          propertyId: currentProperty.id,
+          action: 'expense.created',
+          entityType: 'expense',
+          entityId: created.id,
+          summary: `You added ${description}, ${formatPeso(Number(newExpense.amount))}`,
+        })
+        warnIfActivityFailed(logged)
       }
-      
-      if (error) throw error
       
       setShowForm(false)
       setEditingId(null)
@@ -99,9 +131,20 @@ export default function Expenses() {
 
   const handleDelete = async (id: string) => {
     if (!window.confirm('Delete this expense?')) return
+    const existing = expenses.find(item => item.id === id)
     try {
       const { error } = await supabase.from('expenses').delete().eq('id', id)
       if (error) throw error
+      if (currentProperty && existing) {
+        const logged = await logActivity({
+          propertyId: currentProperty.id,
+          action: 'expense.deleted',
+          entityType: 'expense',
+          entityId: id,
+          summary: `You deleted ${existing.description}, ${formatPeso(Number(existing.amount))}`,
+        })
+        warnIfActivityFailed(logged)
+      }
       fetchExpenses()
     } catch (error: any) {
       alert('Error: ' + error.message)
